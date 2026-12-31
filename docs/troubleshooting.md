@@ -47,6 +47,11 @@ AGY renamed it. agy-bridge refuses to start rather than let AGY hang, which is w
 does with an unknown tool. Fix the names in the agent file. The tool names your AGY
 knows are in `~/.agy-bridge/cache.json` under `tools`.
 
+AGY 1.6.6 renamed `view_file`, `write_to_file` and `replace_file_content` to `read_file`,
+`write_file` and `edit_file`. It still accepts the old names in an agent file, and so does
+agy-bridge, so agents written for either set keep working there. AGY 1.5 only
+knows the old names, so use those in an agent that must run on both.
+
 ### `... must list the finish tool`
 Without `finish`, AGY returns no structured answer. Add it to the agent's `tools:`.
 
