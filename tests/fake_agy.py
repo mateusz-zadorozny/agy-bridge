@@ -15,7 +15,8 @@ and `-p`. A user message steers each turn with directives:
 FAKE_AGY_QUOTA remaining (default 0.9).
 
 Environment: FAKE_AGY_VERSION (default 1.5.2), FAKE_AGY_STATE (folder for
-conversation history and the argv log, required for stream-json mode). The argv log
+conversation history and the argv log, required for stream-json mode),
+FAKE_AGY_RENAMED_TOOLS (announce the file tools under their AGY 1.6.6 names). The argv log
 also records the names of the environment variables the process got and its PATH.
 """
 
@@ -33,6 +34,10 @@ TOOLS = ["command_status", "find_by_name", "finish", "grep_search", "list_dir",
          "multi_replace_file_content", "read_url_content", "replace_file_content",
          "run_command", "search_web", "sed_file", "send_command_input", "view_file",
          "write_to_file"]
+if os.environ.get("FAKE_AGY_RENAMED_TOOLS"):
+    _NEW = {"view_file": "read_file", "write_to_file": "write_file",
+            "replace_file_content": "edit_file"}
+    TOOLS = sorted(_NEW.get(t, t) for t in TOOLS)
 MODELS = [("gemini-fake-pro", "Fake Pro"), ("gemini-fake-flash-low", "Fake Flash (Low)")]
 
 

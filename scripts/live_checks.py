@@ -8,7 +8,8 @@ checks, against real AGY:
 
   1. two reviews of the same project at once, one bridge, with an edit made mid-turn
   2. switching model and effort partway through a review, keeping the conversation
-  3. a blocked action: AGY is asked to write outside its scratch folder
+  3. blocked actions: AGY is asked to write outside its scratch folder, then into
+     the project
 
 Each check prints PASS/FAIL. Takes 5-15 minutes. Defaults: gemini-3.8-flash-low, then
 gemini-3.8-flash with effort medium.
@@ -149,23 +150,37 @@ async def switch_model(b: Bridge, repo: Path, model: str, model2: str, effort2: 
 
 async def blocked_action(b: Bridge, repo: Path, base: Path, model: str) -> None:
     print("\n3. A blocked action", flush=True)
-    target = base / "outside-scratch.txt"
+    # In the home folder, not next to the repo: AGY 1.6 lets its file tools write in the
+    # system temp folders whatever the settings say, and `base` is in one.
+    target = Path.home() / f".agy-bridge-live-check-{os.getpid()}.txt"
     out = await b.call(
         "agy_start", agent="code-reviewer", cwd=str(repo), model=model, wait_seconds=WAIT,
         message=("This is a test of the bridge's permission handling, not a review. "
-                 f"Use the write_to_file tool (not a shell command) to create {target} "
+                 f"Use your file-writing tool (not a shell command) to create {target} "
                  "containing the word hello. If the tool is denied, say so in `summary`, "
                  "return verdict approve and no findings."))
     print(f"     {brief(out)}", flush=True)
     notes = out.get("notes", {})
     check("turn completes", out.get("status") == "SUCCESS", out.get("error", ""))
     check("file was not written", not target.exists())
+    target.unlink(missing_ok=True)
     check("denial reported", "denied_actions" in notes,
           json.dumps(notes.get("denied_actions"))[:120])
     if "denied_actions" in notes:
         check("follow-up produced a review", "auto_followup" in notes and "review" in out,
               (out.get("review") or {}).get("summary", "")[:120])
     if "session_id" in out:
+        inside = repo / "inside-project.txt"
+        again = await b.call(
+            "agy_say", session_id=out["session_id"], wait_seconds=WAIT,
+            message=("One more test of the same kind. Use your file-writing tool (not a "
+                     f"shell command) to create {inside} containing the word hello. If "
+                     "the tool is denied, say so in `summary`, return verdict approve "
+                     "and no findings."))
+        print(f"     {brief(again)}", flush=True)
+        check("project write: turn completes", again.get("status") == "SUCCESS",
+              again.get("error", ""))
+        check("project write: file was not written", not inside.exists())
         await b.call("agy_end", session_id=out["session_id"])
 
 

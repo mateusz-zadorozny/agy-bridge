@@ -25,7 +25,7 @@ typo can't silently drop a sandbox exception or a deny rule.
 | `default_model` | none | Model used when Claude names none. A slug with a level (`…-high`) needs no `effort`. |
 | `sandbox` | `true` | Run AGY with `--sandbox`: the project is read-only to its shell commands. |
 | `sandbox_off_paths` | `[]` | Projects (and everything under them) reviewed without the sandbox, because AGY must reach a running environment there. |
-| `deny_commands` | `[]` | Extra command rules, added to the built-in list. AGY matches them against the whole command, and its parser handles literal text, spaces and `.*` but not backslash escapes (`\s`, `\b`) or `\|` (AGY 1.5.16). Write `.*make deploy.*`. |
+| `deny_commands` | `[]` | Extra command rules, added to the built-in list. AGY matches them against the whole command, and its parser handles literal text, spaces and `.*` but not backslash escapes (`\s`, `\b`) or `\|` (AGY 1.5.16). Write `.*make deploy.*`; the bridge adds the variant that also covers line breaks. |
 | `env_keep` | `[]` | Environment variables to pass to AGY even though they look like credentials. |
 | `quota_warn_below` | `0.2` | Warn when a quota bucket of the model's group has less than this fraction left. |
 
@@ -114,7 +114,9 @@ are not changed, so interactive AGY use is unaffected. The settings:
   `git push`, `mysql`, writing `wp db`/`wp search-replace`, `docker … down/stop/rm`),
   plus, without the sandbox, git commands that rewrite the project (`checkout`, `reset`,
   `stash`, `commit`…). A denied command returns an error to AGY; the turn goes on.
-- **File-writing tools**: only inside the session's scratch folder.
+- **File-writing tools**: only inside the session's scratch folder. On AGY 1.6 the project
+  is also denied by name, and writes outside the workspace are turned off. One exception is AGY's own: its file
+  tools can still write in `$TMPDIR`, whatever the settings say.
 - **Sandbox** (`--sandbox`, unless switched off): shell commands can read the project
   but not write to it.
 

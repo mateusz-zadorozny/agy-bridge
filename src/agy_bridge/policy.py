@@ -1,6 +1,6 @@
 """How an AGY reviewer process is allowed to act: its settings, flags and environment.
 
-Measured on AGY 1.5.16 (see docs/architecture.md, "Policy"):
+Measured on AGY 1.5.16 and, where noted, 1.6.7 (see docs/architecture.md, "Policy"):
 
 - With no saved agent mode AGY starts in Auto, which approves file edits inside the
   workspace whatever `permissions.allow` says. `"agentMode": ""` restores the old
@@ -13,6 +13,13 @@ Measured on AGY 1.5.16 (see docs/architecture.md, "Policy"):
   word "regex" suggests: backslash escapes (`\\s`, `\\b`) and top-level `|` did not work,
   while literal text, spaces and `.*` did. So every rule here is literal text wrapped
   in `.*`.
+- AGY 1.6.7 usually splits a command and matches its parts, but a command with a line break
+  and `{}` in it is matched as one text, where `.*` stops at the line break. So each rule
+  is given twice, plain and with `(?s)`: an AGY that doesn't know `(?s)` still has the
+  plain one. Allow and deny must cover the same texts. With `(?s)` on the allow rule
+  alone, a denied phrase in such a command ran despite its deny rule.
+- From AGY 1.6 the project is also denied by name and writes outside the workspace are
+  off. AGY 1.5 rejects settings it doesn't know, so it gets neither.
 
 The deny list and the shims stop honest mistakes (an `ssh` to production, a
 `git push`). They are not a security boundary: a determined command can get round any
@@ -28,6 +35,7 @@ import shlex
 import shutil
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from . import paths
 from .config import Config
@@ -75,17 +83,33 @@ def deny_patterns(cfg: Config, sandbox: bool) -> list[str]:
     return [f".*{ph}.*" for ph in phrases] + list(cfg.deny_commands)
 
 
-def deny_rules(cfg: Config, sandbox: bool) -> list[str]:
-    return [f"command(regex:{r})" for r in deny_patterns(cfg, sandbox)]
+def _command_rules(patterns: list[str]) -> list[str]:
+    """Each pattern as a rule for one line, and as one for text with line breaks."""
+    return [f"command(regex:{flag}{p})" for p in patterns for flag in ("", "(?s)")]
 
 
-def settings(cfg: Config, scratch: str, sandbox: bool) -> str:
-    """The `--settings` JSON for one reviewer process."""
-    return json.dumps({
-        "agentMode": "",
-        "permissions": {"allow": ["command(regex:.*)", f"write_file({scratch}/)"],
-                        "deny": deny_rules(cfg, sandbox)},
-    })
+def _write_rules(folder: str | Path) -> list[str]:
+    """A folder as given and with symlinks resolved."""
+    spellings = dict.fromkeys(str(p).rstrip("/") for p in (folder, Path(folder).resolve()))
+    return [f"write_file({p}/)" for p in spellings]
+
+
+def _has_write_limits(agy_version: str) -> bool:
+    """Whether this AGY knows the 1.6 write limits. A version that can't be read counts as
+    new: a refused setting is a loud error, a missing limit is a silent one."""
+    found = re.search(r"(\d+)\.(\d+)", agy_version)
+    return found is None or (int(found[1]), int(found[2])) >= (1, 6)
+
+
+def settings(cfg: Config, scratch: str, sandbox: bool, cwd: str, agy_version: str) -> str:
+    """The `--settings` JSON for one reviewer process working on the project `cwd`."""
+    allow = _command_rules([".*"]) + _write_rules(scratch)
+    deny = _command_rules(deny_patterns(cfg, sandbox))
+    out: dict[str, Any] = {"agentMode": "", "permissions": {"allow": allow, "deny": deny}}
+    if _has_write_limits(agy_version):
+        deny += _write_rules(cwd)
+        out["allowNonWorkspaceAccess"] = False
+    return json.dumps(out)
 
 
 def flags(sandbox: bool) -> list[str]:

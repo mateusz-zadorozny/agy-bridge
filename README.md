@@ -72,7 +72,7 @@ short list to choose from before writing anything.
 ## Requirements
 
 - **AGY CLI**, installed and signed in. agy-bridge finds it at `~/.gemini/bin/agy`, on
-  `PATH`, or at `$AGY_BIN`. Tested with AGY 1.5.1, 1.5.2 and 1.5.16.
+  `PATH`, or at `$AGY_BIN`. Tested with AGY 1.5.1, 1.5.2, 1.5.16, 1.6.6 and 1.6.7.
 - **Claude Code**, with the `claude` command on `PATH` (used to register the server).
 - **Python 3.11+** and [uv](https://docs.astral.sh/uv/).
 - **macOS or Linux.** Tested on macOS; Linux runs in CI. Windows is not supported.

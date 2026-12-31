@@ -25,7 +25,13 @@ from . import paths
 MODELS_TTL = 24 * 3600
 # AGY versions agy-bridge has been run against. Others usually work, but AGY's CLI,
 # tool names and event format are young and change between releases.
-TESTED_AGY_VERSIONS = ("1.5.1", "1.5.2", "1.5.16")
+TESTED_AGY_VERSIONS = ("1.5.1", "1.5.2", "1.5.16", "1.6.6", "1.6.7")
+# File tools AGY renamed in 1.6.6, old name -> new name. AGY still accepts the old name in
+# an agent's `tools:` list (checked on 1.6.6, 1.6.7) but only announces the new one, so an agent
+# written for the old names is not drift. The reverse is not assumed: a new name on an AGY
+# that only knows the old one stays an error.
+RENAMED_TOOLS = {"view_file": "read_file", "write_to_file": "write_file",
+                 "replace_file_content": "edit_file"}
 
 
 def _load_cache() -> dict[str, Any]:
@@ -184,7 +190,8 @@ async def check_agent(name: str, cwd: str) -> dict[str, Any]:
     if not listed:
         return {**info, "agent_file": str(agent_file), "checked": False}
     available = set(await real_tools(version))
-    missing = [t for t in listed if t not in available]
+    missing = [t for t in listed
+               if t not in available and RENAMED_TOOLS.get(t) not in available]
     if missing:
         raise ValueError(
             f"Agent '{name}' ({agent_file}) lists tools AGY {version} doesn't have: "

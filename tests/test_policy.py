@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -56,9 +57,10 @@ def test_invalid_json_is_an_error(cfg_state: Path) -> None:
 
 
 def test_settings_restore_default_mode_and_scope_writes(cfg_state: Path) -> None:
-    s = json.loads(policy.settings(config.Config(), "/s/abc", sandbox=True))
+    s = json.loads(policy.settings(config.Config(), "/s/abc", True, "/p", "1.5.16"))
     assert s["agentMode"] == ""  # Auto mode would approve edits in the project
-    assert s["permissions"]["allow"] == ["command(regex:.*)", "write_file(/s/abc/)"]
+    assert s["permissions"]["allow"] == [
+        "command(regex:.*)", "command(regex:(?s).*)", "write_file(/s/abc/)"]
     deny = s["permissions"]["deny"]
     assert "command(regex:.*ssh .*)" in deny and "command(regex:.*git push.*)" in deny
     assert not any("checkout" in r for r in deny)  # the OS sandbox covers the project
@@ -66,9 +68,52 @@ def test_settings_restore_default_mode_and_scope_writes(cfg_state: Path) -> None
 
 def test_unsandboxed_settings_also_deny_git_writes_and_user_rules(cfg_state: Path) -> None:
     cfg = config.Config(deny_commands=(".*make deploy.*",))
-    deny = json.loads(policy.settings(cfg, "/s", sandbox=False))["permissions"]["deny"]
+    deny = json.loads(policy.settings(cfg, "/s", False, "/p", "1.6.7"))["permissions"]["deny"]
     assert {"command(regex:.*git checkout.*)", "command(regex:.*git reset.*)"} <= set(deny)
     assert "command(regex:.*make deploy.*)" in deny
+
+
+def _denied_as_one_text(rules: dict, cmd: str) -> bool:
+    """AGY's verdict on a command it doesn't split: full match, deny before allow."""
+    def hit(key: str) -> bool:
+        return any(re.fullmatch(r[len("command(regex:"):-1], cmd)
+                   for r in rules[key] if r.startswith("command("))
+    return hit("deny") or not hit("allow")
+
+
+def test_command_rules_cover_line_breaks_in_allow_and_deny_alike(cfg_state: Path) -> None:
+    cfg = config.Config(deny_commands=(".*make deploy.*",))
+    rules = json.loads(policy.settings(cfg, "/s", False, "/p", "1.6.7"))["permissions"]
+    checks = "git diff --check && \\\nls | xargs -I{} php -l {}"
+    assert not _denied_as_one_text(rules, checks)
+    for bad in ("git push", "ssh prod", "git reset --hard", "make deploy"):
+        assert _denied_as_one_text(rules, f"{checks} && \\\n{bad}\necho done"), bad
+
+
+def _write_limits(cwd: Path | str, version: str) -> tuple[list[str], bool | None]:
+    s = json.loads(policy.settings(config.Config(), "/s", True, str(cwd), version))
+    return ([r for r in s["permissions"]["deny"] if r.startswith("write_file(")],
+            s.get("allowNonWorkspaceAccess"))
+
+
+@pytest.mark.parametrize("version", ["1.5.2", "1.5.16"])
+def test_agy_1_5_gets_no_settings_it_would_reject(cfg_state: Path, version: str) -> None:
+    assert _write_limits("/p", version) == ([], None)
+
+
+@pytest.mark.parametrize("version", ["1.6-rc1", "v1.6.7", "agy 1.7.0", "2.0", "10.0.1", "", "?"])
+def test_writes_are_limited_unless_agy_is_known_to_be_older(cfg_state: Path, tmp_path: Path,
+                                                            version: str) -> None:
+    project = tmp_path.resolve()
+    assert _write_limits(f"{project}/", version) == ([f"write_file({project}/)"], False)
+
+
+def test_a_symlinked_project_is_denied_both_ways(cfg_state: Path, tmp_path: Path) -> None:
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    assert _write_limits(tmp_path / "link", "1.6.7")[0] == [
+        f"write_file({tmp_path / 'link'}/)", f"write_file({(tmp_path / 'real').resolve()}/)"]
+    assert _write_limits("/", "1.6.7")[0] == ["write_file(/)"]
 
 
 def test_flags() -> None:
@@ -76,7 +121,6 @@ def test_flags() -> None:
 
 
 def test_deny_patterns_full_match_what_they_should(cfg_state: Path) -> None:
-    import re
     rules = [re.compile(r) for r in policy.deny_patterns(config.Config(), sandbox=False)]
     for r in rules:  # only literal text and .*: what AGY's rule parser handles
         assert "\\" not in r.pattern and "|" not in r.pattern, r.pattern

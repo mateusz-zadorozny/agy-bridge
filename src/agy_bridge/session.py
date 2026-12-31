@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import backup, config, paths, policy, registry, tree
+from . import backup, config, paths, policy, registry, selfcheck, tree
 
 STREAM_LIMIT = 32 * 1024 * 1024
 # A denied file write ends AGY's turn with an empty answer. Under the stricter policy that
@@ -128,6 +128,8 @@ class Session:
 
     async def start_process(self, model: str | None, effort: str | None) -> None:
         rec = self.record
+        # Before the claim: nothing below it may fail and leave the session claimed.
+        version = await selfcheck.agy_version()
         registry.claim(self.id, os.getpid())  # raises SessionInUse if another bridge has it
         scratch_dir(self.id).mkdir(parents=True, exist_ok=True)
         self.denied_seen = []  # AGY's list starts afresh with each process
@@ -137,7 +139,8 @@ class Session:
                 "--input-format", "stream-json", "--output-format", "stream-json",
                 "--agent", rec["agent"],
                 "--json-schema", json.dumps(rec["schema"]),
-                "--settings", policy.settings(cfg, str(scratch_dir(self.id)), sandbox),
+                "--settings", policy.settings(cfg, str(scratch_dir(self.id)), sandbox,
+                                              rec["cwd"], version),
                 "--disable-slash-commands", *policy.flags(sandbox)]
         if rec.get("conversation_id"):
             args += ["--conversation", rec["conversation_id"]]

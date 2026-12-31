@@ -345,6 +345,34 @@ def test_agent_with_unknown_tool_is_refused(installed: dict, repo: Path) -> None
     assert "doesn't have: ['edit_file']" in out["error"]
 
 
+def test_old_file_tool_names_pass_on_an_agy_that_renamed_them(installed: dict,
+                                                              repo: Path) -> None:
+    env = {**installed, "FAKE_AGY_VERSION": "1.6.6", "FAKE_AGY_RENAMED_TOOLS": "1"}
+
+    async def go():
+        async with bridge(env) as b:
+            return await start(b, repo)
+
+    out = run(go())
+    assert out["status"] == "SUCCESS" and "agy_version" not in out.get("notes", {})
+    argv = fake_argv(env)[0]
+    settings = json.loads(argv[argv.index("--settings") + 1])
+    assert settings["allowNonWorkspaceAccess"] is False
+    assert f"write_file({repo.resolve()}/)" in settings["permissions"]["deny"]
+
+
+def test_agy_1_5_gets_no_settings_it_would_reject(installed: dict, repo: Path) -> None:
+    async def go():
+        async with bridge(installed) as b:
+            return await start(b, repo)
+
+    assert run(go())["status"] == "SUCCESS"
+    argv = fake_argv(installed)[0]
+    settings = json.loads(argv[argv.index("--settings") + 1])
+    assert set(settings) == {"agentMode", "permissions"}
+    assert not any(r.startswith("write_file(") for r in settings["permissions"]["deny"])
+
+
 def test_logging_is_opt_in_and_forget_cleans_up(installed: dict, repo: Path) -> None:
     state = Path(installed["AGY_BRIDGE_HOME"])
 
